@@ -39,7 +39,8 @@ class TurtlebotController(Node):
         self.goal_received = False
         self.path_poses = []
         self.path_index = 0
-
+        self.last_path_coords = []
+        
         # Datos del sensor láser
         self.front_distance = None
         self.left_clearance = 0.0
@@ -98,6 +99,14 @@ class TurtlebotController(Node):
             self.get_logger().warn('Received empty path')
             return
 
+        new_coords = [
+            (round(p.pose.position.x, 3), round(p.pose.position.y, 3))
+            for p in msg.poses
+        ]
+        if new_coords == self.last_path_coords:
+            return
+
+        self.last_path_coords = new_coords
         default_frame = msg.header.frame_id if msg.header.frame_id else 'odom'
         poses = []
         for pose_stamped in msg.poses:

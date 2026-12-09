@@ -17,5 +17,5 @@
 
   <!-- Launch the reactive robot controller from your autonomous_navigation package -->
   <!-- TO BE COMPLETED -->
-
+  <node pkg="autonomous_navigation" exec="robot_controller" name="robot_controller" output="screen"/>
 </launch>
