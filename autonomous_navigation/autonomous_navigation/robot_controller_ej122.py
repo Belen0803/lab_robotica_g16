@@ -23,15 +23,15 @@ class TurtlebotController(Node):
         self.goal_tol = 0.13
 
         # Parámetros del controlador punto a punto
-        self.declare_parameter('max_linear_vel', 0.16)
-        self.declare_parameter('max_angular_vel', 1.0)
-        self.declare_parameter('k_linear', 0.8)
-        self.declare_parameter('k_angular', 2.0)
+        self.declare_parameter('max_linear_vel', 0.25)
+        self.declare_parameter('max_angular_vel', 1.6)
+        self.declare_parameter('k_linear', 1.2)
+        self.declare_parameter('k_angular', 2.2)
 
         # Parámetros de seguridad para evasión
-        self.declare_parameter('obstacle_distance', 0.46)
+        self.declare_parameter('obstacle_distance', 0.48)
         self.declare_parameter('clear_distance', 0.68)
-        self.declare_parameter('avoid_turn_vel', 0.65)
+        self.declare_parameter('avoid_turn_vel', 1.1)
 
         # Estado del objetivo
         self.goal = PoseStamped()
@@ -137,13 +137,15 @@ class TurtlebotController(Node):
         self.safety_min_distance = min(safety_zone) if safety_zone else None
         self.last_scan_time = self.get_clock().now()
 
-    def goal_direction_clear(self, angle, distance):
+    def goal_direction_clear(self, angle, distance,max_horizon=None):
         if self.scan_msg is None:
             return False
 
         msg = self.scan_msg
-        # Distancia que necesitamos tener libre// solo hasta el objetivo (no más allá del punto de destino)
-        required = min(max(0.20, distance - 0.08), msg.range_max - 0.05)
+        # Distancia que necesitamos tener libre// solo hasta el objetivo (no más allá del punto de destino) u horizonte local al evadir
+        horizon_limit = (msg.range_max - 0.05) if max_horizon is None else max_horizon
+        required = min(max(0.14, distance - 0.04),  horizon_limit)
+        corridor_half_width = 0.13 if distance < 0.35 else 0.16
         rays_checked = 0
 
         for i, reading in enumerate(msg.ranges):
@@ -171,7 +173,7 @@ class TurtlebotController(Node):
             forward_dist = reading * math.cos(error)
             lateral_dist = abs(reading * math.sin(error))
 
-            if 0.0 < forward_dist < required and lateral_dist < 0.16:
+            if 0.0 < forward_dist < required and lateral_dist < corridor_half_width:
                 return False
 
         return rays_checked >= 3
@@ -229,17 +231,18 @@ class TurtlebotController(Node):
             self.publish(0.0, 0.0)
             return
 
-        clear_goal = self.goal_direction_clear(angle, distance)
+        clear_goal = self.goal_direction_clear(angle, distance ,0.90 if self.avoiding else None)
 
         # Detección de obstáculo solo si bloquea el paso hacia la meta o hay riesgo de roce
        # Si el robot solo va a rotar en el sitio hacia una meta libre, no disparamos rodeo salvo emergencia (< 0.17 m)
         spinning_to_clear_goal = (not self.avoiding) and abs(angle) > 0.30 and clear_goal
-        effective_obstacle_d = min(obstacle_d, max(0.24, distance - 0.05))
-        corner_threshold = 0.20 if spinning_to_clear_goal else (0.23 if self.avoiding else 0.21)
+        near_clear_goal = (not self.avoiding) and clear_goal and distance < 0.45
+        effective_obstacle_d = min(obstacle_d, max(0.20, distance - 0.05))
+        corner_threshold = 0.145 if near_clear_goal else (0.17 if spinning_to_clear_goal else (0.21 if self.avoiding else 0.19))
         too_close_corner = (
             self.safety_min_distance is not None
             and self.safety_min_distance < corner_threshold
-            and distance > 0.20
+            and distance > 0.22
         )
         # Si encontramos un obstáculo en la direccion pto objetivo entramos en modo evasión o hay roce        
         if not self.avoiding and ((self.front_distance < effective_obstacle_d and not clear_goal) or too_close_corner):
@@ -257,7 +260,7 @@ class TurtlebotController(Node):
             if self.avoid_start_time is not None:
                 avoid_elapsed = (self.get_clock().now() - self.avoid_start_time).nanoseconds / 1e9
 
-            if avoid_elapsed >= 0.35 and not too_close_corner and clear_goal:
+            if avoid_elapsed >= 0.25 and not too_close_corner and clear_goal:
                 self.avoiding = False
                 self.get_logger().info('Returning to goal')
             else:
@@ -285,20 +288,25 @@ class TurtlebotController(Node):
                 desired_distance = 0.36
                 side_error = desired_distance - obstacle_side
 
-                if obstacle_side > 0.45 and self.front_distance > (0.45 or clear_d):
+                if obstacle_side > 0.55 and self.front_distance > (0.55 or clear_d):
                     angular = -self.avoid_direction * 0.36
                 else:
                     
                     gain = 1.0 if side_error > 0 else 1.5
                     angular = max(-0.55, min(0.55, self.avoid_direction * gain * side_error))
 
-                linear = min(0.08, max_v)
+                linear = min(0.16, max_v)
                 self.publish(linear, angular)
                 return
 
         # Control proporcional punto a punto
         #Calcular velocidad lineal para mandarla
-        if abs(angle) > 0.25:
+        #gira en el sitio si hay pared cerca, o en curva si hay espacio
+        near_wall = self.front_distance < 0.50 or (
+            self.safety_min_distance is not None and self.safety_min_distance < 0.32
+        )
+        turn_threshold = 0.25 if near_wall else 0.65
+        if abs(angle) > turn_threshold:
             if self.align_direction is None:
                 side_limit = 0.48 if abs(angle) > 1.0 else 0.30
                 if angle > 0.0 and 0.0 < self.left_skirt_distance < side_limit and self.right_skirt_distance > self.left_skirt_distance + 0.08:
@@ -313,7 +321,7 @@ class TurtlebotController(Node):
         else:
             self.align_direction = None
             angular = max(-max_w, min(max_w, k_w * angle))
-            linear = min(max_v, k_v * distance)
+            linear = min(max_v, k_v * distance) * max(0.35, 1.0 - 0.7 * abs(angle))
 
         self.publish(linear, angular)
 
