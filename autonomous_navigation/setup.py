@@ -27,7 +27,7 @@ setup(
     },
     entry_points={
     'console_scripts': [
-        'robot_controller = autonomous_navigation.robot_controller:main',
+        'robot_controller = autonomous_navigation.robot_controller_ej13:main',
         'path_publisher = autonomous_navigation.path_publisher:main',
     ],
 },
