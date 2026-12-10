@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<launch>
+
+  <!-- Robot model and TF -->
+  <include file="$(find-pkg-share turtlebot3_bringup)/launch/turtlebot3_state_publisher.launch.py">
+    <let name="use_sim_time" value="false"/>
+    <let name="namespace" value=""/>
+  </include>
+
+  <!-- Launch the path publisher -->
+  <include file="$(find-pkg-share autonomous_navigation)/launch/path_publisher.launch.xml">
+    <let name="path_file" value="$(find-pkg-share autonomous_navigation)/config/path.yaml"/>
+  </include>
+
+  <!-- Launch RViz -->
+  <node pkg="rviz2" exec="rviz2" name="rviz2"
+        args="-d $(find-pkg-share autonomous_navigation)/config/challenge_reactive.rviz"/>
+
+  <!-- Launch the robot controller -->
+  <node pkg="autonomous_navigation" exec="robot_controller"
+        name="robot_controller" output="screen"/>
+
+</launch>
